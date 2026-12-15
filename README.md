@@ -1,61 +1,65 @@
-# In-the-Wild Anti-Detect Bot & Hardware Side-Channel Telemetry (Dec 2026 Sample)
+# In-the-Wild Automated Browser & Hardware Side-Channel Telemetry (Dec 2026)
 
-**Published by NoBotsPls Research**
+**NoBotsPls Research · Measurement Datasheet (`2026-12-11 12:58:02` – `2026-12-15 04:42:32 UTC`)**
 
-A **150-event stratified preview (`preview_150.jsonl`)** — representing **0.5%** of a **30,847-event** anonymized, zero-PII production capture collected on a global mobile binary & system-engineering portal (**Dec 11–12, 2026 UTC**).
+A zero-PII, zero-epoch-drift production capture comprising **112,349 forensically audited core events** (`4,560` ASNs, `164` countries; `51,410` with client-side JS probes) and **405,513 companion perimeter scraper events** (`11,818` ASNs, `201` countries) — **517,862** schema-aligned records pairing L4/L7 edge handshakes with 16 client-side runtime and hardware probes.
 
-Each record pairs **L4/L7 edge handshake telemetry** (4-part TLS cipher/extension fingerprints, ClientHello length, strict TCP-only `clientTcpRtt`, 9-part HTTP/Fetch consistency, header-order hash) with **15 client-side runtime & hardware side-channel signals** (WebGL hardware acceleration, DevTools/CDP signals, FPU architecture signature, engine math fingerprint, CPU/cache timing, asset caching, and micro-kinematics). All telemetry probes were independently engineered, inspired by the hardware-timing & cross-layer consistency literature (e.g., Laor et al., NDSS '22; Vastel et al., USENIX Security '18).
+- **Client-side hardware & multi-layer separation:** `bot_headless` (`108,091` events across `37,524` IP prefixes and `4,415` ASNs, top ASNs including consumer ISPs `AS7922`, `AS7552`, `AS701`, `AS7018`, `AS21928`) reports `navigator.webdriver = 0` and `cdp_signal = 0` on `100.0%` of probed events while rotating `83` distinct `webgl_renderer` strings (`4.91%` of sessions change renderer mid-session). Yet **`99.996%` (`48,442/48,444` non-pageview JS probes)** fail hardware-accelerated WebGL (`webgl_hw_accel = false`); combining 4 orthogonal telemetry layers (rendering, transport, display, and viewport geometry) separates the cohort at **`99.97%` recall (`48,431/48,444`) and `0.00%` human FPR (`0/944`)**.
+- **Transport & TLS divergence (`0 ms` TCP RTT preserved):** `tcp_rtt_ms` is strictly `null` on `HTTP/3` and preserved as integer `0 ms` on TCP. `bot_noise` (`n = 405,353` TCP) exhibits `7.29%` (`29,535`) at `0 ms` (`P50 = 16 ms`), `95.52%` `HTTP/1.1` (`99.87%` carrying modern browser UAs), and `95.30%` sharing a single static `tls.ext_sha1` / `tls.ciphers_sha1`. By contrast, `bot_headless` (`n = 108,077` TCP) shows `0.16%` (`174`) at `0 ms` (`P50 = 27 ms`, `90.80%` `HTTP/2`); across `49,710` zero-JS `HTTP/2` handshakes it emits `49,708` unique `tls.ext_sha1` values (`99.996%`) while `49,709/49,710` (`99.998%`) fall into `16` `tls.ciphers_sha1` buckets ($\chi^2 = 19.83, p = 0.179$, consistent with uniform 16-value RFC 8701 GREASE sampling).
+- **Multi-engine verified human control:** `4,186` forensically verified human events (`2,932` JS, `339` ASNs, `84` countries) across Chrome, Firefox/Gecko, Safari/WebKit, Brave, and Edge (`72.6%` `HTTP/3`), explicitly retaining real-world edge cases for false-positive calibration (including `12.65%` geo-timezone drift ≥1 h and software-rendering fallbacks).
 
-![Physical-Layer Separation: Anti-Detect Fleet vs. Real Humans](figures/fig1_physical_cliff.png)
+![Five-Layer Orthogonal Signal Separation and Multi-Layer Separability](figures/fig3_physical_cliff_and_ablation.png)
 
-![Strict TCP-Only RTT and BoringSSL GREASE Clustering](figures/fig2_rtt_grease.png)
+![Strict TCP-Only RTT ECDF and Negotiated HTTP Protocol Distribution](figures/fig1_three_regime_transport.png)
 
-## Snapshot Highlights (Full 30,847-Event Non-CN Capture)
+### Corpus Composition & 5-Second Local Verification
 
-- **Residential Anti-Detect Headless Fleet (`4,810` total / `2,923` full-probe sessions across `1,007` residential ASNs & `103` countries)**:
-  - **100%** bypasses `navigator.webdriver` and CDP checks while rotating through a uniform discrete GPU-spoofing pool (including flagship RTX 50-series / 40-series & RX 6000-series GPUs) with Post-Quantum TLS (`~1,976 B` ClientHello).
-  - Cleanly separated across **4 orthogonal physical layers**: **100.0%** fail WebGL hardware acceleration checks (vs. **98.0% pass** on verified humans), **0.0%** negotiate `HTTP/3` (100% TCP `HTTP/2` proxy tunneling vs. **83.7% `HTTP/3`** on real humans), **88.5%** exhibit edge-vs-client geo-timezone drift (vs. **87.6% match** on humans), and **100%** show homogeneous x86/V8 engine signatures.
-- **Zero-JS Rotating Proxy Sessions (`482` events across `203` ASNs & `46` countries)**:
-  - Headless early-abort and high-impersonation L7 scrapers distinct from pure protocol clients.
-  - Demonstrates **100% unique per-handshake TLS extension permutations** collapsing cleanly into **exact `16` RFC 8701 GREASE cipher-suite buckets** (preview includes 4 of 16 buckets).
-- **Colocated Hosting & Protocol Scrapers (`11,891` colocated hosting + `12,940` protocol events)**:
-  - Two stealth `HTTP/1.1` hosting ranges clock **`0.193 ms`** and **`0.084 ms`** mean TCP `clientTcpRtt` (`P50 = 0 ms / < 1 ms`, integer ms at IXP peering) — contrasted against **`42.38 ms`** mean TCP RTT for overseas real humans on `HTTP/2` and **`44.45 ms`** for residential-proxy headless bots.
-  - **Protocol Hygiene**: Because UDP-based `HTTP/3 (QUIC)` has no TCP 3-way handshake, all `HTTP/3` rows export `network.tcp_rtt_ms: null` and are strictly excluded from RTT statistics.
-- **Multi-Engine Real Human Baseline (`724` verified humans across `55` countries)**:
-  - Spans **9 browser families** (Chrome Android/Desktop, Firefox/Gecko, Safari iOS/macOS, Opera, Edge, Yandex, SamsungBrowser), **5 OS families** (Android, Windows, iOS, Linux desktop, macOS), **66.7% ARM hardware**, and **~89% asset cache hits** — built for real-world false-positive calibration.
-
-## Quick Verification
+| Label | `is_bot` | Preview (`150`) | Core Complete (`112,349`) | Full Dual-Tier (`517,862`) | Observed Characteristics |
+|---|---:|---:|---:|---:|---|
+| `bot_headless` | 1 | 60 (`60` JS) | 108,091 (`48,456` JS) | 108,091 | Headless fleet across `4,415` ASNs (`90.8%` `HTTP/2`, `84.9%` TZ drift) |
+| `human` | 0 | 35 (`31` JS) | 4,186 (`2,932` JS) | 4,186 | Multi-engine verified humans (`339` ASNs, `72.6%` `HTTP/3`) |
+| `bot_headless_other` | 1 | 25 (`10` JS) | 68 (`20` JS) | 68 | Non-main-fleet headless (`no_gl`, emulators; `54/68` on `AS13335`, `P50=0ms`) |
+| `bot_crawler` | 1 | 3 (`1` JS) | 4 (`2` JS) | 4 | Automated non-interactive fetchers (`100%` `HTTP/2`) |
+| `bot_noise` *(Extended)* | 1 | 27 (`0` JS) | — | 405,513 | Stateless perimeter scrapers (`11,818` ASNs, `95.5%` `HTTP/1.1`) |
 
 ```bash
 python3 verify_preview.py
 ```
 
-### Sample Composition (`preview_150.jsonl` vs. Full Dec 2026 Snapshot)
+<details>
+<summary><strong>Click to expand Schema Overview (43 public / 45 full fields, 61 CSV cols) &amp; Protocol / Anonymization Hygiene</strong></summary>
 
-| Label | `is_bot` | Preview (`0.5%`) | Full Snapshot | Traffic Class |
-|---|---:|---:|---:|---|
-| `bot_headless` | 1 | 45 | 4,810 | Residential-proxy anti-detect headless fleet (`1,007` ASNs, 100% WebGL HW fail, 0% `HTTP/3`) |
-| `human` | 0 | 30 | 724 | Verified real browser sessions across 9 browser families & 5 OSes |
-| `bot_rotating_proxy` | 1 | 25 | 482 | Zero-JS rotating proxy sessions (preview includes 4 of 16 GREASE buckets) |
-| `bot_hosting` | 1 | 25 | 11,891 | Colocated `HTTP/1.1` hosting pools (`<0.2 ms` mean TCP RTT, `P50 = 0 ms`) |
-| `bot_protocol` | 1 | 25 | 12,940 | Cloud and protocol-level scrapers across `1,770+` ASNs |
-| **Total** | — | **150** | **30,847** | **100% Non-CN · 100% Zero-PII Public Schema** |
+| Group | Fields (Zero Pipe-Concatenated Strings · Zero Epoch Drift) |
+|---|---|
+| **Identity & Labels** | `timestamp` (UTC), `label`, `is_bot`, `label_confidence`, `verification_method`, `ip_prefix_hash` (`/24` or `/48` HMAC-SHA256), `session_id` (HMAC-SHA256) |
+| **Request Context** | `event_type`, `route_type`, `target_ref_type` (`page_path`/`gated_endpoint`/`correlation_token`), `target_ref_hash` (independent HMAC-SHA256) |
+| **Network & HTTP** | `country` (`CN=0`), `asn`, `colo`, `cf_tz`, `http_proto`, `http_status`, `tcp_rtt_ms` (`0` preserved on TCP; `null` on `HTTP/3`), `keep_alive_status`, `accept_enc`, `header_names`, `ua`, `accept_lang` |
+| **Split `tls` (5)** | `ext_sha1`, `ciphers_sha1`, `version`, `cipher`, `client_hello_len` |
+| **Split `http_consistency` (9)** | `fetch_dest`, `fetch_mode`, `fetch_site`, `fetch_user`, `accept_profile`, `priority`, `uir`, `cookie_state`, `referer_type` |
+| **Split `client_hints` (3)** | `brands`, `platform`, `mobile` |
+| **Client Env (14)** | `has_js_telemetry`, `js_tz`, `js_languages`, `js_intl_locale`, `webgl_renderer`, `js_platform`, `scr_w`/`scr_h`, `inner_w`/`inner_h`, `outer_w`/`outer_h`, `tz_diff_hours`, `has_webdriver`, `act_count`, `duration_ms` |
+| **`runtime_probes` (16)** | `gpu_shader_ms`, `cpu_loop_ms`, `l1_chase_ratio`, `fpu_nan_sign`, `math_hash`, `cdp_signal`, `webgl_hw_accel`, `lang_consistency`, `timer_res_ms`, `touch_support`, `kinematics`, `asset_cache_hit`, `nondet_valid`, `net_drift`, `client_dt_ms`, `header_order_hash` |
+| **Full Snapshot Only (+2)** | `forensic_evidence_tags` (structured cross-layer taxonomy), `forensic_rationale` (human-verified physical attribution per record) |
 
-## Schema Overview (37-Feature JSONL)
+**Protocol & Anonymization Hygiene:** Zero PII (raw IPs, cookies, URLs, tokens, and internal scoring weights stripped; IP prefixes, sessions, and target paths keyed with independent 32-byte HMAC-SHA256); `CN = 0` and ambiguous mixed-signal shared IPs excluded; `HTTP/3` `tcp_rtt_ms` strictly `null` while TCP `0 ms` is preserved; audited via **100-IP blind re-audit (`100/100`)** and **79-IP red-team audit (`0` direct human-vs-bot misclassifications)**.
 
-- **Identity & Labels**: `timestamp` (UTC), `label`, `is_bot`, `confidence`, `ip_prefix_hash` (salted HMAC-SHA256 `/24` or `/48`), `session_id` (salted HMAC-SHA256).
-- **`network` & `tls`**: `asn`, `country` (`CN` physically excluded), `colo`, `cf_tz`, `http_proto`, `accept_enc`, `header_names`, `tcp_rtt_ms` (`null` on `HTTP/3`), `keep_alive_status`, `ext_sha1`, `ciphers_sha1`, `version`, `cipher`, `client_hello_len`.
-- **`http` & `http_consistency`**: `method`, `ua`, `sec_ch_ua`, `sec_fetch`, `accept_lang`, `route_class` (`list`, `detail`, `asset`, `endpoint`, `index`, `other`), `http_status`, `accept_profile`, `priority`, `uir`, `cookie_state`, `referer_type`, `header_order_hash`.
-- **`client_js` & `runtime_probes`**: viewport/screen metrics, `webgl_plat`, `tz_diff_h`, `has_wd`, `act_count`, plus 15 hardware/runtime side-channel fields (`gpu_shader_ms`, `cpu_loop_ms`, `l1_chase_ratio`, `fpu_nan_sign`, `math_hash`, `cdp_signal`, `webgl_hw`, `lang_signal`, `timer_res_ms`, `touch_t`, `kinematics`, `asset_cache`, `nd_valid`, `net_drift`, `client_dt_ms`).
-- **`session_features`, `cluster_features` & `meta`**: session request count, IAT mean/min, unique routes, cluster cardinality, and `elapsed_ms`.
+</details>
 
-## Privacy & Compliance
+<details>
+<summary><strong>Click to expand TLS cipher-hash uniformity figure &amp; multi-layer separability table</strong></summary>
 
-Raw IPs, cookies, tokens, and nonces are stripped prior to export; `100%` of `CN` records are physically excluded; origin branding and internal paths are normalized.
+![Zero-JS H2 Cipher-Hash Uniformity and TLS ClientHello Length Spectrum](figures/fig2_tls_grease_and_monoculture.png)
 
-## Full Corpus Access & Research Inquiries
+| Telemetry Depth (`48,444` Bot / `944` Human Non-Pageview JS Probes) | Bot Recall (TPR) | Human FPR | Remaining Human FPs |
+|---|---:|---:|---:|
+| **1 Layer:** Rendering Capability | 99.996% | 2.01% | `19 / 944` |
+| **2 Layers:** `+ Transport Protocol` | 99.98% | 0.85% | `8 / 944` |
+| **3 Layers:** `+ Display Profile` | 99.98% | 0.11% | `1 / 944` |
+| **4 Layers:** `+ Viewport Geometry` | **99.97%** | **0.00%** | **`0 / 944`** |
+| **5 Layers:** `+ Interaction Kinematics` | **99.97%** | **0.00%** | **`0 / 944`** |
 
-This repository hosts a 150-record stratified preview (`0.5%` sample) for schema verification and reproducibility checks.
+</details>
 
-For inquiries regarding the complete Dec 2026 production snapshot (`30,847` anonymized non-CN records across 37 L4/L7/runtime features) or academic evaluation access:
-- **Contact:** `nobotspls@proton.me` *(or open a GitHub Issue for schema/technical questions)*
+---
+
+**Full Corpus & Research Inquiries:** `preview_150.jsonl` (`0.13%` of Core / `0.03%` of Dual-Tier) is provided strictly for schema validation. The full dual-tier corpus spans **12,700+ unique ASNs** globally (`4,500+` in Core), whereas the preview intentionally draws from only `16` ASNs. The complete **112K Core Benchmark** and **517K Full-Spectrum** snapshots (JSONL + 61-column CSV) additionally include per-record `forensic_evidence_tags` and `forensic_rationale`. For commercial R&D licensing, academic evaluation, or comparing notes on L4/browser telemetry signals, contact **`nobotspls [at] proton.me`** or open a GitHub Issue.
