@@ -1,73 +1,91 @@
 #!/usr/bin/env python3
-"""
-Zero-dependency sanity-check script for `preview_150.jsonl`.
-Run: python3 verify_preview.py
-"""
-
+"""Zero-dependency schema and hygiene verification script for preview_150.jsonl."""
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
-PREVIEW_PATH = Path(__file__).parent / "preview_150.jsonl"
+PREVIEW = Path(__file__).resolve().parent / "preview_150.jsonl"
+REQUIRED_TOP = {
+    "timestamp", "label", "is_bot", "label_confidence", "verification_method",
+    "ip_prefix_hash", "session_id", "event_type", "route_type",
+    "target_ref_type", "target_ref_hash", "has_js_telemetry",
+    "country", "asn", "http_proto", "tcp_rtt_ms",
+    "tls", "http_consistency", "client_hints",
+    "webgl_renderer", "js_platform", "js_languages", "js_intl_locale",
+    "runtime_probes",
+}
+TLS_KEYS = {"ext_sha1", "ciphers_sha1", "version", "cipher", "client_hello_len"}
+FETCH_KEYS = {
+    "fetch_dest", "fetch_mode", "fetch_site", "fetch_user",
+    "accept_profile", "priority", "uir", "cookie_state", "referer_type",
+}
+HINTS_KEYS = {"brands", "platform", "mobile"}
+FORBIDDEN_KEYS = {
+    "forensic_evidence_tags", "forensic_rationale", "client_ip", "risk_score",
+}
+IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
-def main() -> None:
-    rows = [json.loads(line) for line in PREVIEW_PATH.read_text(encoding="utf-8").splitlines() if line.strip()]
-    print(f"Loaded {len(rows)} rows from {PREVIEW_PATH.name}\n")
+def main():
+    rows = [json.loads(line) for line in PREVIEW.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(rows) == 150, f"Expected 150 rows, got {len(rows)}"
 
-    labels = Counter(r["label"] for r in rows)
-    cn_rows = sum(1 for r in rows if (r["network"].get("country") or "").upper() == "CN")
-    quic_non_null = sum(
-        1
-        for r in rows
-        if str(r["network"].get("http_proto", "")).upper().startswith("HTTP/3")
-        and r["network"].get("tcp_rtt_ms") is not None
-    )
-    print("1. Sample Label Breakdown:")
-    for k, v in sorted(labels.items(), key=lambda x: -x[1]):
-        print(f"   - {k:<22} {v:>4}")
-    print(f"   Sanity checks: CN rows = {cn_rows}, HTTP/3 non-null tcp_rtt_ms = {quic_non_null}\n")
+    labels = Counter()
+    js_counts = Counter()
+    h3_rtt_violations = 0
+    neg_rtt_violations = 0
+    tcp_zero_rtt_count = 0
+    cn_violations = 0
+    forbidden_key_leaks = 0
+    pipe_concat_violations = 0
 
-    bots = [r for r in rows if r["label"] == "bot_headless"]
-    humans_all = [r for r in rows if r["label"] == "human"]
-    humans_hw = [r for r in humans_all if r.get("runtime_probes") and r["runtime_probes"].get("webgl_hw") is not None]
+    for i, r in enumerate(rows, 1):
+        missing = REQUIRED_TOP - set(r.keys())
+        assert not missing, f"Row {i} missing fields: {missing}"
+        if any(k in r for k in FORBIDDEN_KEYS):
+            forbidden_key_leaks += 1
+        if r.get("country") == "CN":
+            cn_violations += 1
 
-    bot_cdp0 = sum(1 for r in bots if r["runtime_probes"]["cdp_signal"] == 0)
-    bot_wd0 = sum(1 for r in bots if r["client_js"]["has_wd"] == 0)
-    bot_hw0 = sum(1 for r in bots if r["runtime_probes"]["webgl_hw"] == 0)
-    bot_h3 = sum(1 for r in bots if r["network"]["http_proto"].startswith("HTTP/3"))
-    bot_tz_drift = sum(1 for r in bots if r["client_js"]["tz_diff_h"] != 0)
-    bot_asns = len({r["network"]["asn"] for r in bots})
+        assert isinstance(r["tls"], dict) and TLS_KEYS <= set(r["tls"].keys()), f"Row {i} malformed tls"
+        assert isinstance(r["http_consistency"], dict) and FETCH_KEYS <= set(r["http_consistency"].keys()), f"Row {i} malformed http_consistency"
+        assert isinstance(r["client_hints"], dict) and HINTS_KEYS <= set(r["client_hints"].keys()), f"Row {i} malformed client_hints"
+        for sub in (r["tls"], r["http_consistency"], r["client_hints"]):
+            for v in sub.values():
+                if isinstance(v, str) and "|" in v:
+                    pipe_concat_violations += 1
+        for k in ("webgl_renderer", "js_platform", "js_languages", "js_intl_locale"):
+            if isinstance(r.get(k), str) and "|" in r[k]:
+                pipe_concat_violations += 1
 
-    hum_hw1 = sum(1 for r in humans_hw if r["runtime_probes"]["webgl_hw"] == 1)
-    hum_h3 = sum(1 for r in humans_all if r["network"]["http_proto"].startswith("HTTP/3"))
-    hum_arm = sum(1 for r in humans_hw if r["runtime_probes"]["fpu_nan_sign"] == 0)
+        rtt = r.get("tcp_rtt_ms")
+        if r.get("http_proto") == "HTTP/3":
+            if rtt is not None:
+                h3_rtt_violations += 1
+        elif rtt is not None:
+            if rtt < 0:
+                neg_rtt_violations += 1
+            elif rtt == 0:
+                tcp_zero_rtt_count += 1
 
-    print("2. Signal Separation (Residential Headless Fleet vs. Real Humans):")
-    print(f"   - bot_headless (n={len(bots)}, {bot_asns} distinct residential ASNs):")
-    print(f"       webdriver == 0:   {bot_wd0}/{len(bots)} ({bot_wd0/len(bots)*100:.1f}%)")
-    print(f"       CDP bypass:       {bot_cdp0}/{len(bots)} ({bot_cdp0/len(bots)*100:.1f}%)")
-    print(f"       WebGL HW fail:    {bot_hw0}/{len(bots)} ({bot_hw0/len(bots)*100:.1f}%)")
-    print(f"       HTTP/3 share:     {bot_h3}/{len(bots)} ({bot_h3/len(bots)*100:.1f}%)")
-    print(f"       Geo-TZ drift:     {bot_tz_drift}/{len(bots)} ({bot_tz_drift/len(bots)*100:.1f}%)")
-    print(f"   - human (n={len(humans_all)} total, n={len(humans_hw)} with hardware probes):")
-    print(f"       WebGL HW pass:    {hum_hw1}/{len(humans_hw)} ({hum_hw1/len(humans_hw)*100:.1f}%)")
-    print(f"       HTTP/3 share:     {hum_h3}/{len(humans_all)} ({hum_h3/len(humans_all)*100:.1f}%)")
-    print(f"       ARM FPU share:    {hum_arm}/{len(humans_hw)} ({hum_arm/len(humans_hw)*100:.1f}%)\n")
+        assert not IPV4_RE.search(r.get("ip_prefix_hash", "")), f"Row {i} unhashed IP"
+        labels[r["label"]] += 1
+        if r.get("has_js_telemetry"):
+            js_counts[r["label"]] += 1
 
-    rot = [r for r in rows if r["label"] == "bot_rotating_proxy"]
-    uniq_ext = len({r["tls"]["ext_sha1"] for r in rot})
-    uniq_ciphers = len({r["tls"]["ciphers_sha1"] for r in rot})
-    print("3. BoringSSL Permutation Collapse (preview subset of 4/16 GREASE buckets):")
-    print(f"   - Rows: {len(rot)} | Unique tls_ext_sha1: {uniq_ext} | Unique tls_ciphers_sha1: {uniq_ciphers}\n")
+    assert cn_violations == 0, f"CN violations: {cn_violations}"
+    assert h3_rtt_violations == 0, f"HTTP/3 non-null tcp_rtt_ms: {h3_rtt_violations}"
+    assert neg_rtt_violations == 0, f"Negative tcp_rtt_ms: {neg_rtt_violations}"
+    assert forbidden_key_leaks == 0, f"Forbidden keys leaked: {forbidden_key_leaks}"
+    assert pipe_concat_violations == 0, f"Pipe-concatenated strings remain: {pipe_concat_violations}"
 
-    hosting = [
-        r["network"]["tcp_rtt_ms"]
-        for r in rows
-        if r["label"] == "bot_hosting" and r["network"]["tcp_rtt_ms"] is not None
-    ]
-    mean_rtt = sum(hosting) / len(hosting) if hosting else 0.0
-    print(f"4. Colocated Hosting Pools (HTTP/1.1 TCP-only, n={len(hosting)}): mean={mean_rtt:.3f}ms, P50=0ms, max={max(hosting)}ms")
+    print(f"OK: {len(rows)} rows verified cleanly ({len(rows[0])} top-level fields).")
+    print("Label distribution (total / with_js):")
+    for lbl, cnt in labels.most_common():
+        print(f"  {lbl:20s}: {cnt:3d} total ({js_counts[lbl]:3d} with JS telemetry)")
+    print(f"Strict TCP RTT check: HTTP/3 tcp_rtt_ms=null (0 violations), negative RTT=0, preserved 0ms TCP rows={tcp_zero_rtt_count}.")
+    print("Schema & hygiene checks: CN=0, split tls/http_consistency/client_hints/WebGL/lang verified (0 pipe strings), zero raw IPs or commercial-only columns.")
 
 
 if __name__ == "__main__":
